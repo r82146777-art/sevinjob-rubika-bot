@@ -1,0 +1,65 @@
+name: ارسال خودکار پست تبلیغاتی سوین چوب
+
+# فعال برای ارسال روزانه صبح و شب (ادامه تا وقتی workflow غیرفعال نشود)
+on:
+  schedule:
+    # ===== صبح (حدود ۱۱ ایران) — تلاش‌های متعدد برای جبران تأخیر گیت‌هاب =====
+    - cron: '0 7 * * *'
+    - cron: '30 7 * * *'
+    - cron: '0 8 * * *'
+    - cron: '30 8 * * *'
+    - cron: '0 9 * * *'
+    - cron: '30 9 * * *'
+    - cron: '0 10 * * *'
+
+    # ===== شب (حدود ۲۰ ایران) =====
+    - cron: '0 16 * * *'
+    - cron: '30 16 * * *'
+    - cron: '0 17 * * *'
+    - cron: '30 17 * * *'
+    - cron: '0 18 * * *'
+    - cron: '30 18 * * *'
+    - cron: '0 19 * * *'
+
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  send-promo:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Send promo
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python bot.py --once
+          else
+            python bot.py --smart
+          fi
+        env:
+          PYTHONUNBUFFERED: '1'
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
+          BOT_ARCHIVE_KEY: ${{ secrets.BOT_ARCHIVE_KEY }}
+
+      - name: Commit state
+        run: |
+          git config user.name "SevinChoob Bot"
+          git config user.email "bot@sevinchoob.local"
+          git add last_success.txt.enc product_index.json.enc 2>/dev/null || true
+          git diff --staged --quiet || git commit -m "update rotation state [skip ci]"
+          git push || true

@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.env
+last_success.txt
+product_index.json
