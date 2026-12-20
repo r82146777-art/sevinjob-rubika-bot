@@ -1,15 +1,36 @@
 name: ارسال خودکار پست تبلیغاتی سوین چوب
 
 # ارسال روزانه دو نوبت: ۱۱:۰۰ و ۲۰:۰۰ به وقت تهران
+# اجراهای پشتیبان: اگر گیت‌هاب اجرای اصلی را دیر یا اصلاً اجرا نکند، اجرای بعدی پست را می‌فرستد.
+# جلوگیری از پست تکراری: ربات تاریخ و نوبتِ آخرین ارسال موفق را (به وقت تهران) در last_success.txt.enc
+# نگه می‌دارد و اگر این نوبت امروز قبلاً رفته باشد، هیچ پستی نمی‌فرستد.
 on:
   schedule:
-    # دو نوبت در روز به وقت تهران (cron گیت‌هاب به UTC است)
-    # صبح: ۱۱:۰۰ تهران = 07:30 UTC
+    # cron گیت‌هاب به UTC است (تهران = UTC+03:30)
+    # صبح: ۱۱:۰۰ تهران = 07:30 UTC (اصلی)
     - cron: '30 7 * * *'
-    # شب: ۲۰:۰۰ تهران = 16:30 UTC
+    # صبح، پشتیبان: ۱۲:۰۰ و ۱۳:۰۰ تهران = 08:30 و 09:30 UTC
+    - cron: '30 8 * * *'
+    - cron: '30 9 * * *'
+    # شب: ۲۰:۰۰ تهران = 16:30 UTC (اصلی)
     - cron: '30 16 * * *'
+    # شب، پشتیبان: ۲۱:۰۰، ۲۲:۰۰ و ۲۳:۰۰ تهران = 17:30، 18:30 و 19:30 UTC
+    - cron: '30 17 * * *'
+    - cron: '30 18 * * *'
+    - cron: '30 19 * * *'
 
   workflow_dispatch:
+    inputs:
+      force:
+        description: 'ارسال اجباری حتی اگر پست این نوبت امروز رفته باشد'
+        type: boolean
+        required: false
+        default: false
+
+# فقط یک اجرا در هر لحظه؛ اجرای بعدی صبر می‌کند تا وضعیت اجرای قبلی ذخیره شود
+concurrency:
+  group: sevinjob-daily-promo
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -18,8 +39,10 @@ jobs:
   send-promo:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout repository (latest state on main)
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -33,7 +56,7 @@ jobs:
 
       - name: Send promo
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force }}" = "true" ]; then
             python bot.py --once
           else
             python bot.py --smart
@@ -49,5 +72,16 @@ jobs:
           git config user.name "SevinChoob Bot"
           git config user.email "bot@sevinchoob.local"
           git add last_success.txt.enc product_index.json.enc 2>/dev/null || true
-          git diff --staged --quiet || git commit -m "update rotation state [skip ci]"
-          git push || true
+          if git diff --staged --quiet; then
+            echo "no state change"
+            exit 0
+          fi
+          git commit -m "update rotation state [skip ci]"
+          for i in 1 2 3 4 5; do
+            if git push origin HEAD:main; then exit 0; fi
+            echo "push rejected, rebasing (try $i)"
+            git pull --rebase -X theirs origin main || { git rebase --abort; break; }
+            sleep 3
+          done
+          echo "::error::could not save state"
+          exit 1
